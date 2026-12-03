@@ -9,6 +9,7 @@ import com.seoulaim.domain.artist.entity.Artist;
 import com.seoulaim.domain.artist.entity.ArtistGroup;
 import com.seoulaim.domain.artist.repository.ArtistGroupRepository;
 import com.seoulaim.domain.artist.repository.ArtistRepository;
+import com.seoulaim.domain.place.dto.FavoritePlaceResponse;
 import com.seoulaim.domain.place.dto.PlaceDetailResponse;
 import com.seoulaim.domain.place.dto.PlaceDetailResponse.ArtistLink;
 import com.seoulaim.domain.place.dto.PlaceDetailResponse.OperatingPeriod;
@@ -35,12 +36,15 @@ import com.seoulaim.domain.place.service.PlaceFavoriteService;
 import com.seoulaim.domain.place.service.PlaceService;
 import com.seoulaim.domain.user.entity.User;
 import com.seoulaim.domain.user.repository.UserRepository;
+import com.seoulaim.global.common.CursorPageResponse;
 import com.seoulaim.global.exception.BusinessException;
 import com.seoulaim.global.exception.ErrorCode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -52,6 +56,7 @@ import org.locationtech.jts.geom.PrecisionModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -87,6 +92,7 @@ class PlaceIntegrationTest {
   @Autowired private ArtistRepository artistRepository;
   @Autowired private ArtistGroupRepository artistGroupRepository;
   @Autowired private UserRepository userRepository;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private UUID userId;
   private Place cafe;
@@ -376,6 +382,133 @@ class PlaceIntegrationTest {
         .isInstanceOf(BusinessException.class)
         .extracting("errorCode")
         .isEqualTo(ErrorCode.PLACE_NOT_FOUND);
+  }
+
+  @Test
+  @DisplayName("즐겨찾기 목록은 최근 등록순이고, 등록 시각이 같으면 id 내림차순이며 대표 이미지·위치·등록 시각을 포함한다")
+  void findFavoritePlaces_최근등록순() {
+    Place second = savePlace("두 번째");
+    Place third = savePlace("세 번째");
+    UUID cafeFavorite = favorite(cafe, "2026-10-01T00:00:00Z");
+    favorite(second, "2026-10-03T00:00:00Z");
+    UUID thirdFavorite = favorite(third, "2026-10-01T00:00:00Z");
+
+    CursorPageResponse<FavoritePlaceResponse> result =
+        placeFavoriteService.findFavoritePlaces(userId, null, 50);
+
+    // 같은 시각(10/01)인 둘은 즐겨찾기 id 가 큰 쪽이 먼저 (PostgreSQL uuid 순서 = 16진 문자열 순서)
+    UUID tieFirst =
+        cafeFavorite.toString().compareTo(thirdFavorite.toString()) > 0
+            ? cafe.getId()
+            : third.getId();
+    UUID tieSecond = tieFirst.equals(cafe.getId()) ? third.getId() : cafe.getId();
+    assertThat(result.items())
+        .extracting(FavoritePlaceResponse::id)
+        .containsExactly(second.getId(), tieFirst, tieSecond);
+    assertThat(result.nextCursor()).isNull();
+    FavoritePlaceResponse cafeItem =
+        result.items().stream().filter(i -> i.id().equals(cafe.getId())).findFirst().orElseThrow();
+    assertThat(cafeItem.name()).isEqualTo("어니언 성수");
+    assertThat(cafeItem.names().ko()).isEqualTo("어니언 성수");
+    assertThat(cafeItem.address()).isEqualTo("서울 성동구 아차산로9길 8");
+    assertThat(cafeItem.addresses().ko()).isEqualTo("서울 성동구 아차산로9길 8");
+    assertThat(cafeItem.thumbnailImageKey()).isEqualTo("place/a.jpg");
+    assertThat(cafeItem.location().latitude()).isEqualTo(37.5447);
+    assertThat(cafeItem.favoritedAt()).isEqualTo(Instant.parse("2026-10-01T00:00:00Z"));
+    FavoritePlaceResponse secondItem = result.items().getFirst();
+    assertThat(secondItem.thumbnailImageKey()).isNull();
+  }
+
+  @Test
+  @DisplayName("nextCursor 로 다음 페이지를 이어서 조회하면 빠짐·중복 없이 끝까지 조회된다")
+  void findFavoritePlaces_커서로다음페이지() {
+    // 장소 i 의 등록 시각 = 10월 i 일 → 최근 등록순은 장소 5 → 1
+    for (int i = 1; i <= 5; i++) {
+      favorite(savePlace("장소 " + i), "2026-10-0" + i + "T00:00:00Z");
+    }
+
+    CursorPageResponse<FavoritePlaceResponse> first =
+        placeFavoriteService.findFavoritePlaces(userId, null, 2);
+    CursorPageResponse<FavoritePlaceResponse> secondPage =
+        placeFavoriteService.findFavoritePlaces(userId, first.nextCursor(), 2);
+    CursorPageResponse<FavoritePlaceResponse> last =
+        placeFavoriteService.findFavoritePlaces(userId, secondPage.nextCursor(), 2);
+
+    List<String> names = new ArrayList<>();
+    first.items().forEach(item -> names.add(item.name()));
+    secondPage.items().forEach(item -> names.add(item.name()));
+    last.items().forEach(item -> names.add(item.name()));
+    assertThat(first.items()).hasSize(2);
+    assertThat(first.nextCursor()).isNotNull();
+    assertThat(secondPage.nextCursor()).isNotNull();
+    assertThat(last.items()).hasSize(1);
+    assertThat(last.nextCursor()).isNull();
+    assertThat(names).containsExactly("장소 5", "장소 4", "장소 3", "장소 2", "장소 1");
+  }
+
+  @Test
+  @DisplayName("즐겨찾기 목록에서 숨김 장소와 다른 회원의 즐겨찾기는 제외된다")
+  void findFavoritePlaces_숨김장소_다른회원_제외() {
+    Place hidden = savePlace("숨김 장소");
+    favorite(cafe, "2026-10-01T00:00:00Z");
+    favorite(hidden, "2026-10-02T00:00:00Z");
+    hidden.changeVisibility(false);
+    placeRepository.save(hidden);
+    User other = userRepository.save(User.createWithEmail("other@example.com", "hash", "Other"));
+    Place othersPlace = savePlace("다른 회원 장소");
+    placeFavoriteService.addFavorite(other.getId(), othersPlace.getId());
+
+    CursorPageResponse<FavoritePlaceResponse> result =
+        placeFavoriteService.findFavoritePlaces(userId, null, 50);
+
+    assertThat(result.items()).extracting(FavoritePlaceResponse::id).containsExactly(cafe.getId());
+  }
+
+  @Test
+  @DisplayName("즐겨찾기가 없으면 빈 목록과 nextCursor null 을 반환한다")
+  void findFavoritePlaces_없음_빈목록() {
+    CursorPageResponse<FavoritePlaceResponse> result =
+        placeFavoriteService.findFavoritePlaces(userId, null, 50);
+
+    assertThat(result.items()).isEmpty();
+    assertThat(result.nextCursor()).isNull();
+  }
+
+  @Test
+  @DisplayName("잘못된 cursor 면 PLACE_INVALID_CURSOR 예외가 발생한다")
+  void findFavoritePlaces_잘못된커서_예외() {
+    assertThatThrownBy(() -> placeFavoriteService.findFavoritePlaces(userId, "not-a-cursor", 50))
+        .isInstanceOf(BusinessException.class)
+        .extracting("errorCode")
+        .isEqualTo(ErrorCode.PLACE_INVALID_CURSOR);
+  }
+
+  private Place savePlace(String name) {
+    return placeRepository.save(
+        Place.create(
+            name,
+            PlaceCategory.FANDOM_PLACE,
+            "서울 마포구 테스트로 1",
+            GEOMETRY.createPoint(new Coordinate(126.9236, 37.5563)),
+            "마포구",
+            null,
+            null));
+  }
+
+  // 즐겨찾기 등록 후 등록 시각을 지정 (정렬 검증용)
+  private UUID favorite(Place place, String createdAt) {
+    placeFavoriteService.addFavorite(userId, place.getId());
+    UUID favoriteId =
+        jdbcTemplate.queryForObject(
+            "SELECT id FROM place_favorites WHERE user_id = ? AND place_id = ?",
+            UUID.class,
+            userId,
+            place.getId());
+    jdbcTemplate.update(
+        "UPDATE place_favorites SET created_at = ?::timestamptz WHERE id = ?",
+        createdAt,
+        favoriteId);
+    return favoriteId;
   }
 
   private void saveEvent(String title, LocalDate startsOn, LocalDate endsOn) {
