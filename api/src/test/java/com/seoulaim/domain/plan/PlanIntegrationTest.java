@@ -10,13 +10,18 @@ import com.seoulaim.domain.artist.entity.ArtistGroup;
 import com.seoulaim.domain.artist.repository.ArtistGroupRepository;
 import com.seoulaim.domain.artist.repository.ArtistRepository;
 import com.seoulaim.domain.place.entity.ArtistPlace;
+import com.seoulaim.domain.place.entity.Keyword;
+import com.seoulaim.domain.place.entity.LocalizedText;
 import com.seoulaim.domain.place.entity.Place;
 import com.seoulaim.domain.place.entity.PlaceCategory;
 import com.seoulaim.domain.place.entity.PlaceEvent;
+import com.seoulaim.domain.place.entity.PlaceKeyword;
 import com.seoulaim.domain.place.entity.PlaceOpeningHour;
 import com.seoulaim.domain.place.entity.Weekday;
 import com.seoulaim.domain.place.repository.ArtistPlaceRepository;
+import com.seoulaim.domain.place.repository.KeywordRepository;
 import com.seoulaim.domain.place.repository.PlaceEventRepository;
+import com.seoulaim.domain.place.repository.PlaceKeywordRepository;
 import com.seoulaim.domain.place.repository.PlaceOpeningHourRepository;
 import com.seoulaim.domain.place.repository.PlaceRepository;
 import com.seoulaim.domain.plan.dto.CreatePlanRequest;
@@ -25,6 +30,7 @@ import com.seoulaim.domain.plan.dto.PlanDetailResponse.PlanArtistTag;
 import com.seoulaim.domain.plan.dto.PlanDetailResponse.PlanBiasResponse;
 import com.seoulaim.domain.plan.dto.PlanDetailResponse.PlanDayResponse;
 import com.seoulaim.domain.plan.dto.PlanDetailResponse.PlanItemResponse;
+import com.seoulaim.domain.plan.dto.PlanDetailResponse.PlanPlaceResponse;
 import com.seoulaim.domain.plan.dto.PlanSummaryResponse;
 import com.seoulaim.domain.plan.dto.RecommendDatesRequest;
 import com.seoulaim.domain.plan.entity.PlanDay;
@@ -83,6 +89,8 @@ class PlanIntegrationTest {
   @Autowired private TravelPlanRepository travelPlanRepository;
   @Autowired private PlanArtistRepository planArtistRepository;
   @Autowired private ArtistPlaceRepository artistPlaceRepository;
+  @Autowired private PlaceKeywordRepository placeKeywordRepository;
+  @Autowired private KeywordRepository keywordRepository;
   @Autowired private PlaceEventRepository placeEventRepository;
   @Autowired private PlaceOpeningHourRepository placeOpeningHourRepository;
   @Autowired private PlaceRepository placeRepository;
@@ -102,6 +110,8 @@ class PlanIntegrationTest {
     planArtistRepository.deleteAllInBatch();
     travelPlanRepository.deleteAllInBatch();
     artistPlaceRepository.deleteAllInBatch();
+    placeKeywordRepository.deleteAllInBatch();
+    keywordRepository.deleteAllInBatch();
     placeEventRepository.deleteAllInBatch();
     placeOpeningHourRepository.deleteAllInBatch();
     placeRepository.deleteAllInBatch();
@@ -113,8 +123,9 @@ class PlanIntegrationTest {
 
     userId = userRepository.save(User.createWithEmail("luna@example.com", "hash", "Luna")).getId();
     ArtistGroup ateez =
-        artistGroupRepository.save(ArtistGroup.create("ATEEZ", "에이티즈", null, null, null, null, 1));
-    Artist san = artistRepository.save(Artist.create(ateez, "SAN", "산", null, null, null, null, 1));
+        artistGroupRepository.save(
+            ArtistGroup.create("ATEEZ", "에이티즈", "エイティーズ", null, null, null, 1));
+    Artist san = artistRepository.save(Artist.create(ateez, "SAN", "산", "サン", "山", null, null, 1));
     sanId = san.getId();
     ateezId = ateez.getId();
 
@@ -390,6 +401,61 @@ class PlanIntegrationTest {
     assertThat(tag.artistGroupId()).isEqualTo(ateezId);
     // 어니언은 그룹 단위 연결
     assertThat(tag.artistId()).isNull();
+  }
+
+  @Test
+  @DisplayName("일정 장소에 언어별 주소·네이버 지도 링크·키워드 code(노출 순서)가 포함된다")
+  void getPlanDetail_장소_addresses와keywordCodes() {
+    cafe.update(
+        new LocalizedText("Onion Seongsu", "어니언 성수", null, null),
+        new LocalizedText(null, null, null, null),
+        PlaceCategory.FANDOM_PLACE,
+        true,
+        new LocalizedText("8 Achasan-ro 9-gil", "서울 성동구 아차산로9길 8", null, null),
+        cafe.getLocation(),
+        "성동구",
+        60,
+        null,
+        null,
+        "https://naver.me/onion",
+        List.of());
+    placeRepository.save(cafe);
+    Keyword goodsShop = keywordRepository.save(Keyword.create("GOODS_SHOP", 2));
+    Keyword photoSpot = keywordRepository.save(Keyword.create("PHOTO_SPOT", 1));
+    placeKeywordRepository.save(PlaceKeyword.create(cafe, goodsShop));
+    placeKeywordRepository.save(PlaceKeyword.create(cafe, photoSpot));
+    UUID planId = createSamplePlan();
+
+    PlanDetailResponse detail = planService.getPlanDetail(userId, planId);
+
+    PlanPlaceResponse place = detail.days().getFirst().items().getFirst().place();
+    assertThat(place.id()).isEqualTo(cafe.getId());
+    assertThat(place.address()).isEqualTo("서울 성동구 아차산로9길 8");
+    assertThat(place.addresses())
+        .isEqualTo(new LocalizedText("8 Achasan-ro 9-gil", "서울 성동구 아차산로9길 8", null, null));
+    assertThat(place.naverMapUrl()).isEqualTo("https://naver.me/onion");
+    assertThat(place.keywordCodes()).containsExactly("PHOTO_SPOT", "GOODS_SHOP");
+  }
+
+  @Test
+  @DisplayName("일정 bias·장소 태그에 멤버·그룹 이름이 4개 언어로 포함되고 기존 영어 이름도 유지된다")
+  void getPlanDetail_다국어이름() {
+    UUID planId = createSamplePlan();
+
+    PlanDetailResponse detail = planService.getPlanDetail(userId, planId);
+
+    PlanBiasResponse bias = detail.biases().getFirst();
+    assertThat(bias.artistNameEn()).isEqualTo("SAN");
+    assertThat(bias.artistNames()).isEqualTo(new LocalizedText("SAN", "산", "サン", "山"));
+    assertThat(bias.artistGroupNames())
+        .isEqualTo(new LocalizedText("ATEEZ", "에이티즈", "エイティーズ", null));
+    // 어니언은 그룹 단위 연결 → artistNames null
+    PlanArtistTag tag = detail.days().getFirst().items().getFirst().place().artists().getFirst();
+    assertThat(tag.artistGroupNameEn()).isEqualTo("ATEEZ");
+    assertThat(tag.artistGroupNames().ja()).isEqualTo("エイティーズ");
+    assertThat(tag.artistNames()).isNull();
+    // 키워드 없는 장소는 빈 배열
+    assertThat(detail.days().getFirst().items().getFirst().place().keywordCodes()).isEmpty();
   }
 
   @Test

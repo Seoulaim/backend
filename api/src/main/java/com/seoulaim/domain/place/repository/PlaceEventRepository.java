@@ -37,6 +37,9 @@ public interface PlaceEventRepository extends JpaRepository<PlaceEvent, UUID> {
   @Query("SELECT DISTINCT e.place.id FROM PlaceEvent e WHERE e.place.id IN :placeIds")
   List<UUID> findPlaceIdsHavingEvents(@Param("placeIds") Collection<UUID> placeIds);
 
+  // 장소 상세 운영 기간 목록: 시작일순
+  List<PlaceEvent> findAllByPlaceIdOrderByStartsOnAscIdAsc(UUID placeId);
+
   // 최근 시작한 이벤트부터
   List<PlaceEvent> findAllByPlaceIdInOrderByStartsOnDescIdDesc(Collection<UUID> placeIds);
 
