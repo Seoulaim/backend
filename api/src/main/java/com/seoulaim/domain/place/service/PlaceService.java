@@ -2,6 +2,7 @@ package com.seoulaim.domain.place.service;
 
 import com.seoulaim.domain.place.dto.PlaceDetailResponse;
 import com.seoulaim.domain.place.dto.PlaceOpeningHourResponse;
+import com.seoulaim.domain.place.dto.PlacePeriodStatus;
 import com.seoulaim.domain.place.entity.ArtistPlace;
 import com.seoulaim.domain.place.entity.Place;
 import com.seoulaim.domain.place.entity.PlaceEvent;
@@ -25,6 +26,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,6 +73,8 @@ public class PlaceService {
             .findFirst()
             .orElse(null);
     List<PlaceOpeningHour> weeklyHours = placeOpeningHourRepository.findAllByPlaceId(placeId);
+    List<PlaceEvent> events = placeEventRepository.findAllByPlaceIdOrderByStartsOnAscIdAsc(placeId);
+    PlacePeriodStatus periodStatus = PlacePeriodStatus.of(events, now.toLocalDate());
 
     LocalTime opensAt;
     LocalTime closesAt;
@@ -96,6 +100,10 @@ public class PlaceService {
       // 어제 자정 넘김 영업의 새벽 부분도 영업 중
       isOpenNow = OpeningHours.isOpenNow(todayHour, openHourOn(weeklyHours, yesterday), time);
     }
+    // 기간 한정 장소가 기간 밖(시작 전·종료)이면 영업 중 아님. opensAt·closesAt 은 상시 영업시간 그대로
+    if (periodStatus.isOutOfPeriod()) {
+      isOpenNow = false;
+    }
 
     List<String> imageKeys =
         placeImageRepository.findAllByPlaceIdOrderByDisplayOrderAscIdAsc(placeId).stream()
@@ -111,7 +119,10 @@ public class PlaceService {
         ongoingEvent,
         imageKeys,
         artistPlaceRepository.findAllWithArtistByPlaceId(placeId),
-        placeFavoriteRepository.existsByUserIdAndPlaceId(userId, placeId));
+        placeFavoriteRepository.existsByUserIdAndPlaceId(userId, placeId),
+        List.copyOf(findKeywordCodesByPlaceIds(List.of(placeId)).getOrDefault(placeId, Set.of())),
+        periodStatus,
+        events);
   }
 
   public List<ArtistPlace> findArtistPlacesByArtists(
@@ -139,7 +150,7 @@ public class PlaceService {
         : new HashSet<>(placeEventRepository.findPlaceIdsHavingEvents(placeIds));
   }
 
-  // 장소별 키워드 code. 키워드 없는 장소는 결과에 없음
+  // 장소별 키워드 code (키워드 노출 순서). 키워드 없는 장소는 결과에 없음
   public Map<UUID, Set<String>> findKeywordCodesByPlaceIds(Collection<UUID> placeIds) {
     if (placeIds.isEmpty()) {
       return Map.of();
@@ -149,7 +160,8 @@ public class PlaceService {
             Collectors.groupingBy(
                 placeKeyword -> placeKeyword.getPlace().getId(),
                 Collectors.mapping(
-                    placeKeyword -> placeKeyword.getKeyword().getCode(), Collectors.toSet())));
+                    placeKeyword -> placeKeyword.getKeyword().getCode(),
+                    Collectors.toCollection(LinkedHashSet::new))));
   }
 
   // 장소별 요일 영업시간. 영업시간 없음인 장소는 결과에 없음

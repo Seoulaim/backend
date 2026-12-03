@@ -225,7 +225,8 @@ public class PlanService {
         days,
         itemsByDayId,
         placeService.findImageKeysByPlaceIds(placeIds),
-        placeService.findArtistPlacesByPlaceIds(placeIds));
+        placeService.findArtistPlacesByPlaceIds(placeIds),
+        placeService.findKeywordCodesByPlaceIds(placeIds));
   }
 
   // 만족도 조사(survey) 도메인용: 일정 보유 여부, 최신 일정 요약, 일정 보유 사용자 수
