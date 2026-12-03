@@ -77,6 +77,14 @@ public class ArtistService {
     return artists;
   }
 
+  /** 주어진 아티스트 중 존재하는 것만, 그룹 이름 포함 (장소 제보 검증·어드민 표시용). 순서는 보장하지 않는다. */
+  public List<ArtistWithGroupResponse> findArtistsWithGroup(Collection<UUID> artistIds) {
+    if (artistIds.isEmpty()) {
+      return List.of();
+    }
+    return toResponsesWithGroup(artistRepository.findAllWithGroupByIdIn(artistIds));
+  }
+
   /** 주어진 그룹 id 중 존재하는 것만 (홈 콘텐츠 대상 그룹 검증용). */
   public Set<UUID> findExistingGroupIds(Collection<UUID> groupIds) {
     if (groupIds.isEmpty()) {

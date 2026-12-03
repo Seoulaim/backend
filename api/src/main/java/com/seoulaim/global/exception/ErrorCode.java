@@ -66,6 +66,10 @@ public enum ErrorCode {
       HttpStatus.BAD_REQUEST, "PLACE_INVALID_OPERATING_PERIOD", "운영 기간이 올바르지 않습니다"),
   PLACE_INVALID_OPENING_HOURS(
       HttpStatus.BAD_REQUEST, "PLACE_INVALID_OPENING_HOURS", "영업시간이 올바르지 않습니다"),
+  PLACE_SUGGESTION_NOT_FOUND(
+      HttpStatus.NOT_FOUND, "PLACE_SUGGESTION_NOT_FOUND", "장소 제보를 찾을 수 없습니다"),
+  PLACE_SUGGESTION_LIMIT_EXCEEDED(
+      HttpStatus.TOO_MANY_REQUESTS, "PLACE_SUGGESTION_LIMIT_EXCEEDED", "장소 제보는 하루 10건까지 보낼 수 있습니다"),
 
   // PLAN
   PLAN_NOT_FOUND(HttpStatus.NOT_FOUND, "PLAN_NOT_FOUND", "일정을 찾을 수 없습니다"),
