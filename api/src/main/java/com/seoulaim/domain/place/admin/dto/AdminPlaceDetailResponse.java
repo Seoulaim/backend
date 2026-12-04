@@ -1,6 +1,5 @@
 package com.seoulaim.domain.place.admin.dto;
 
-import com.seoulaim.domain.place.dto.PlaceDetailResponse.ArtistLink;
 import com.seoulaim.domain.place.dto.PlaceDetailResponse.Location;
 import com.seoulaim.domain.place.dto.PlaceOpeningHourResponse;
 import com.seoulaim.domain.place.entity.LocalizedText;
@@ -18,6 +17,7 @@ import java.util.UUID;
  *   <li>operatingPeriod: 상시 운영이면 null
  *   <li>openingHours: 월 ~ 일 7개, 영업시간 없음이면 null
  *   <li>artists[].artistId·artistNameEn: 그룹 단위 연결이면 null
+ *   <li>artists[].descriptions: 언어별 소개 문구 원본 (대체값 없음, 빈 언어는 null)
  * </ul>
  */
 public record AdminPlaceDetailResponse(
@@ -38,5 +38,5 @@ public record AdminPlaceDetailResponse(
     AdminPlaceOperatingPeriod operatingPeriod,
     List<PlaceOpeningHourResponse> openingHours,
     List<String> keywordCodes,
-    List<ArtistLink> artists,
+    List<AdminPlaceArtistResponse> artists,
     Instant updatedAt) {}

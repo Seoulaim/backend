@@ -79,7 +79,7 @@ public record PlanDetailResponse(
       String naverMapUrl,
       List<String> keywordCodes) {}
 
-  // 그룹 단위 연결이면 artistId·artistNameEn·artistNames null
+  // 그룹 단위 연결이면 artistId·artistNameEn·artistNames null. descriptions 는 언어별 값이 없으면 description 으로 대체
   public record PlanArtistTag(
       UUID artistGroupId,
       String artistGroupNameEn,
@@ -87,7 +87,8 @@ public record PlanDetailResponse(
       String artistNameEn,
       String description,
       LocalizedText artistGroupNames,
-      LocalizedText artistNames) {}
+      LocalizedText artistNames,
+      LocalizedText descriptions) {}
 
   public static PlanDetailResponse of(
       TravelPlan plan,
@@ -142,7 +143,8 @@ public record PlanDetailResponse(
                       link.artistNameEn(),
                       link.description(),
                       link.artistGroupNames(),
-                      link.artistNames());
+                      link.artistNames(),
+                      link.descriptions());
                 })
             .toList();
     // Point 의 x = 경도, y = 위도

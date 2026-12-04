@@ -401,6 +401,9 @@ class PlanIntegrationTest {
     assertThat(tag.artistGroupId()).isEqualTo(ateezId);
     // 어니언은 그룹 단위 연결
     assertThat(tag.artistId()).isNull();
+    // 언어별 소개 문구가 없으면 기존 description 으로 대체
+    assertThat(tag.description()).isEqualTo("그룹 연결");
+    assertThat(tag.descriptions()).isEqualTo(new LocalizedText("그룹 연결", "그룹 연결", "그룹 연결", "그룹 연결"));
   }
 
   @Test
