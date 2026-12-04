@@ -28,6 +28,9 @@ import java.util.UUID;
  *   <li>openingHours: null 이면 영업시간 없음, 있으면 MON ~ SUN 7개. 시각 "HH:mm", "24:00" = 00:00. closesAt ≤
  *       opensAt 이면 다음 날 closesAt 까지 (자정 넘김), 브레이크는 영업 구간 안
  *   <li>artists[].artistId: null 이면 그룹 단위 연결
+ *   <li>artists[].description: 언어 구분 없는 기존 문구 (기존 어드민 웹 호환)
+ *   <li>artists[].descriptions: 언어별 소개 문구(선택, 각 500자). 빈 문자열은 null 로 저장. 생략하면 수정 시 같은 연결(그룹 또는 멤버)의
+ *       기존 언어별 값을 유지
  * </ul>
  */
 public record AdminPlaceRequest(
@@ -88,7 +91,22 @@ public record AdminPlaceRequest(
       @JsonDeserialize(using = OpeningTimeDeserializer.class) LocalTime breakEndsAt) {}
 
   public record AdminPlaceArtistRequest(
-      @NotNull UUID artistGroupId, UUID artistId, @Size(max = 500) String description) {}
+      @NotNull UUID artistGroupId,
+      UUID artistId,
+      @Size(max = 500) String description,
+      @Valid AdminPlaceArtistDescriptions descriptions) {}
+
+  // 언어별 소개 문구. 전부 선택
+  public record AdminPlaceArtistDescriptions(
+      @Size(max = 500) String en,
+      @Size(max = 500) String ko,
+      @Size(max = 500) String ja,
+      @Size(max = 500) String zh) {
+
+    public LocalizedText toLocalized() {
+      return new LocalizedText(blankToNull(en), blankToNull(ko), blankToNull(ja), blankToNull(zh));
+    }
+  }
 
   public PlaceCategory categoryOrDefault() {
     return category == null ? PlaceCategory.FANDOM_PLACE : category;

@@ -45,24 +45,81 @@ public class ArtistPlace extends BaseEntity {
   private Artist artist;
 
   // 같은 장소라도 아티스트마다 사연이 다름 → 연결 단위로 저장
+  // 언어 구분 없는 기존 문구. 언어별 값이 없을 때 공개 응답의 대체값
   @Column(name = "description", length = 500)
   private String description;
 
+  @Column(name = "description_en", length = 500)
+  private String descriptionEn;
+
+  @Column(name = "description_ko", length = 500)
+  private String descriptionKo;
+
+  @Column(name = "description_ja", length = 500)
+  private String descriptionJa;
+
+  @Column(name = "description_zh", length = 500)
+  private String descriptionZh;
+
   public static ArtistPlace ofGroup(Place place, ArtistGroup artistGroup, String description) {
+    return ofGroup(place, artistGroup, description, null);
+  }
+
+  // descriptions: 언어별 소개 문구, null 이면 전부 비움
+  public static ArtistPlace ofGroup(
+      Place place, ArtistGroup artistGroup, String description, LocalizedText descriptions) {
     ArtistPlace artistPlace = new ArtistPlace();
     artistPlace.place = place;
     artistPlace.artistGroup = artistGroup;
     artistPlace.description = description;
+    artistPlace.applyDescriptions(descriptions);
     return artistPlace;
   }
 
-  // 그룹을 아티스트에서 가져옴 → 아티스트·그룹 불일치 방지
   public static ArtistPlace ofArtist(Place place, Artist artist, String description) {
+    return ofArtist(place, artist, description, null);
+  }
+
+  // 그룹을 아티스트에서 가져옴 → 아티스트·그룹 불일치 방지
+  public static ArtistPlace ofArtist(
+      Place place, Artist artist, String description, LocalizedText descriptions) {
     ArtistPlace artistPlace = new ArtistPlace();
     artistPlace.place = place;
     artistPlace.artistGroup = artist.getArtistGroup();
     artistPlace.artist = artist;
     artistPlace.description = description;
+    artistPlace.applyDescriptions(descriptions);
     return artistPlace;
+  }
+
+  // 언어별 원본 값 (빈 언어는 null, 대체값 없음)
+  public LocalizedText getDescriptions() {
+    return new LocalizedText(descriptionEn, descriptionKo, descriptionJa, descriptionZh);
+  }
+
+  // 언어별 값이 없으면 기존 description, 그것도 없으면 null
+  public LocalizedText getDescriptionsWithFallback() {
+    return new LocalizedText(
+        orFallback(descriptionEn),
+        orFallback(descriptionKo),
+        orFallback(descriptionJa),
+        orFallback(descriptionZh));
+  }
+
+  private String orFallback(String value) {
+    if (value != null && !value.isBlank()) {
+      return value;
+    }
+    return description == null || description.isBlank() ? null : description;
+  }
+
+  private void applyDescriptions(LocalizedText descriptions) {
+    if (descriptions == null) {
+      return;
+    }
+    this.descriptionEn = descriptions.en();
+    this.descriptionKo = descriptions.ko();
+    this.descriptionJa = descriptions.ja();
+    this.descriptionZh = descriptions.zh();
   }
 }

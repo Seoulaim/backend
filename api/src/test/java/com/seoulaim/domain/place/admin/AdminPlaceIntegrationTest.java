@@ -10,18 +10,22 @@ import com.seoulaim.domain.artist.repository.ArtistRepository;
 import com.seoulaim.domain.file.entity.File;
 import com.seoulaim.domain.file.entity.FileDomain;
 import com.seoulaim.domain.file.repository.FileRepository;
+import com.seoulaim.domain.place.admin.dto.AdminPlaceArtistResponse;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceDetailResponse;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceListRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceListResponse;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceOperatingPeriod;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceAddress;
+import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceArtistDescriptions;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceArtistRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceLocation;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceOpeningHourRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceText;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceSummaryResponse;
+import com.seoulaim.domain.place.entity.ArtistPlace;
 import com.seoulaim.domain.place.entity.Keyword;
+import com.seoulaim.domain.place.entity.LocalizedText;
 import com.seoulaim.domain.place.entity.Place;
 import com.seoulaim.domain.place.entity.PlaceCategory;
 import com.seoulaim.domain.place.entity.Weekday;
@@ -138,7 +142,7 @@ class AdminPlaceIntegrationTest {
                     LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 18)),
                 dailyHours(),
                 List.of("CAFE", "PHOTO_SPOT"),
-                List.of(new AdminPlaceArtistRequest(ateez.getId(), san.getId(), "산 생일"))));
+                List.of(new AdminPlaceArtistRequest(ateez.getId(), san.getId(), "산 생일", null))));
 
     assertThat(created.name().en()).isEqualTo("SAN 생일카페");
     assertThat(created.name().ko()).isEqualTo("SAN 생일카페 (KO)");
@@ -173,7 +177,7 @@ class AdminPlaceIntegrationTest {
                     LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 18)),
                 dailyHours(),
                 List.of("CAFE"),
-                List.of(new AdminPlaceArtistRequest(ateez.getId(), san.getId(), null))));
+                List.of(new AdminPlaceArtistRequest(ateez.getId(), san.getId(), null, null))));
 
     AdminPlaceDetailResponse updated =
         adminPlaceService.updatePlace(
@@ -185,7 +189,7 @@ class AdminPlaceIntegrationTest {
                 null,
                 null,
                 List.of("PHOTO_SPOT"),
-                List.of(new AdminPlaceArtistRequest(seventeen.getId(), null, "그룹 연결"))));
+                List.of(new AdminPlaceArtistRequest(seventeen.getId(), null, "그룹 연결", null))));
 
     assertThat(updated.name().en()).isEqualTo("어니언 성수");
     assertThat(updated.visible()).isFalse();
@@ -213,7 +217,7 @@ class AdminPlaceIntegrationTest {
                     null,
                     dailyHours(),
                     List.of("CAFE"),
-                    List.of(new AdminPlaceArtistRequest(ateez.getId(), null, null))))
+                    List.of(new AdminPlaceArtistRequest(ateez.getId(), null, null, null))))
             .id();
     UUID hiddenId =
         adminPlaceService
@@ -311,7 +315,8 @@ class AdminPlaceIntegrationTest {
                         null,
                         List.of(),
                         List.of(
-                            new AdminPlaceArtistRequest(seventeen.getId(), san.getId(), null)))))
+                            new AdminPlaceArtistRequest(
+                                seventeen.getId(), san.getId(), null, null)))))
         .isInstanceOf(BusinessException.class)
         .extracting("errorCode")
         .isEqualTo(ErrorCode.ARTIST_NOT_IN_GROUP);
@@ -365,6 +370,117 @@ class AdminPlaceIntegrationTest {
     assertThat(placeRepository.existsById(usedId)).isTrue();
     assertThat(placeOpeningHourRepository.count()).isEqualTo(7);
     assertThat(placeImageRepository.count()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("descriptions 만 보내면 언어별 컬럼에 저장되고 상세에는 대체 없는 원본 값이 내려간다")
+  void createPlace_descriptions만() {
+    AdminPlaceDetailResponse created =
+        createWithArtist(
+            new AdminPlaceArtistRequest(
+                ateez.getId(),
+                san.getId(),
+                null,
+                new AdminPlaceArtistDescriptions("Birthday cafe", "생일카페", "", null)));
+
+    AdminPlaceArtistResponse artist = created.artists().getFirst();
+    assertThat(artist.description()).isNull();
+    // 빈 문자열은 null, 빈 언어는 description 으로 대체하지 않는다
+    assertThat(artist.descriptions())
+        .isEqualTo(new LocalizedText("Birthday cafe", "생일카페", null, null));
+    ArtistPlace saved = artistPlaceRepository.findAll().getFirst();
+    assertThat(saved.getDescription()).isNull();
+    assertThat(saved.getDescriptions())
+        .isEqualTo(new LocalizedText("Birthday cafe", "생일카페", null, null));
+  }
+
+  @Test
+  @DisplayName("description 만 보내면 기존처럼 저장되고 언어별 원본 값은 전부 null 이다")
+  void createPlace_description만() {
+    AdminPlaceDetailResponse created =
+        createWithArtist(new AdminPlaceArtistRequest(ateez.getId(), san.getId(), "산 생일", null));
+
+    AdminPlaceArtistResponse artist = created.artists().getFirst();
+    assertThat(artist.description()).isEqualTo("산 생일");
+    assertThat(artist.descriptions()).isEqualTo(new LocalizedText(null, null, null, null));
+    assertThat(artistPlaceRepository.findAll().getFirst().getDescription()).isEqualTo("산 생일");
+  }
+
+  @Test
+  @DisplayName("description 과 descriptions 를 둘 다 보내면 각각 저장된다")
+  void createPlace_둘다() {
+    AdminPlaceDetailResponse created =
+        createWithArtist(
+            new AdminPlaceArtistRequest(
+                ateez.getId(),
+                null,
+                "그룹 연결",
+                new AdminPlaceArtistDescriptions("Group", "그룹", "グループ", "组合")));
+
+    AdminPlaceArtistResponse artist = created.artists().getFirst();
+    assertThat(artist.description()).isEqualTo("그룹 연결");
+    assertThat(artist.descriptions()).isEqualTo(new LocalizedText("Group", "그룹", "グループ", "组合"));
+    assertThat(adminPlaceService.getPlace(created.id()).artists().getFirst().descriptions())
+        .isEqualTo(new LocalizedText("Group", "그룹", "グループ", "组合"));
+  }
+
+  @Test
+  @DisplayName("수정 때 descriptions 를 생략하면 같은 연결의 기존 언어별 값을 유지하고, 보내면 교체한다")
+  void updatePlace_descriptions생략_기존값유지() {
+    AdminPlaceDetailResponse created =
+        createWithArtist(
+            new AdminPlaceArtistRequest(
+                ateez.getId(),
+                san.getId(),
+                "산 생일",
+                new AdminPlaceArtistDescriptions("Birthday", "생일", null, null)));
+
+    // 기존 어드민 웹: description 만 보냄
+    AdminPlaceDetailResponse kept =
+        adminPlaceService.updatePlace(
+            created.id(),
+            request(
+                "SAN 생일카페",
+                true,
+                List.of(),
+                null,
+                null,
+                List.of(),
+                List.of(
+                    new AdminPlaceArtistRequest(ateez.getId(), san.getId(), "산 생일 수정", null),
+                    new AdminPlaceArtistRequest(seventeen.getId(), null, "그룹 연결", null))));
+
+    assertThat(kept.artists().get(0).description()).isEqualTo("산 생일 수정");
+    assertThat(kept.artists().get(0).descriptions())
+        .isEqualTo(new LocalizedText("Birthday", "생일", null, null));
+    assertThat(kept.artists().get(1).descriptions())
+        .isEqualTo(new LocalizedText(null, null, null, null));
+
+    AdminPlaceDetailResponse replaced =
+        adminPlaceService.updatePlace(
+            created.id(),
+            request(
+                "SAN 생일카페",
+                true,
+                List.of(),
+                null,
+                null,
+                List.of(),
+                List.of(
+                    new AdminPlaceArtistRequest(
+                        ateez.getId(),
+                        san.getId(),
+                        null,
+                        new AdminPlaceArtistDescriptions(null, null, "誕生日", null)))));
+
+    assertThat(replaced.artists().getFirst().description()).isNull();
+    assertThat(replaced.artists().getFirst().descriptions())
+        .isEqualTo(new LocalizedText(null, null, "誕生日", null));
+  }
+
+  private AdminPlaceDetailResponse createWithArtist(AdminPlaceArtistRequest artist) {
+    return adminPlaceService.createPlace(
+        request("SAN 생일카페", true, List.of(), null, null, List.of(), List.of(artist)));
   }
 
   private AdminPlaceRequest request(

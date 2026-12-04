@@ -22,6 +22,8 @@ import java.util.UUID;
  *   <li>name·address: 한국어(없으면 영어) 기본 표시값. names·summaries·addresses 는 언어별 원본, 빈 언어는 null
  *   <li>artists[].artistId·artistNameEn·artistNames: 그룹 단위 연결이면 null
  *   <li>artists[].artistNames·artistGroupNames: 언어별 이름 (빈 언어는 null). *NameEn 은 하위 호환으로 유지
+ *   <li>artists[].descriptions: 언어별 소개 문구. 그 언어 값이 없으면 description 으로 대체, 둘 다 없으면 null. description
+ *       은 하위 호환으로 유지
  *   <li>keywordCodes: 장소 키워드 code, 키워드 노출 순서 (앱 지도 핀 종류 판단용)
  *   <li>periodStatus: 운영 기간 상태 (KST 오늘 기준). UPCOMING·ENDED 면 isOpenNow=false (opensAt·closesAt 은
  *       그대로)
@@ -81,7 +83,8 @@ public record PlaceDetailResponse(
       String artistNameEn,
       String description,
       LocalizedText artistGroupNames,
-      LocalizedText artistNames) {
+      LocalizedText artistNames,
+      LocalizedText descriptions) {
 
     public static ArtistLink from(ArtistPlace artistPlace) {
       boolean groupLink = artistPlace.getArtist() == null;
@@ -92,7 +95,8 @@ public record PlaceDetailResponse(
           groupLink ? null : artistPlace.getArtist().getNameEn(),
           artistPlace.getDescription(),
           namesOf(artistPlace.getArtistGroup()),
-          groupLink ? null : namesOf(artistPlace.getArtist()));
+          groupLink ? null : namesOf(artistPlace.getArtist()),
+          artistPlace.getDescriptionsWithFallback());
     }
   }
 

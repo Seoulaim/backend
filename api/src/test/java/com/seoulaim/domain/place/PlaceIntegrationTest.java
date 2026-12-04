@@ -273,6 +273,25 @@ class PlaceIntegrationTest {
   }
 
   @Test
+  @DisplayName("소개 문구는 언어별 값이 있으면 그 값, 없는 언어는 기존 description 으로 채우고 description 문자열은 유지한다")
+  void getPlaceDetail_소개문구다국어_대체() {
+    artistPlaceRepository.save(
+        ArtistPlace.ofGroup(
+            cafe, ive, "그룹 연결", new LocalizedText("Group spot", null, "グループ", null)));
+
+    PlaceDetailResponse result = placeService.getPlaceDetail(userId, cafe.getId());
+
+    ArtistLink memberLink = result.artists().get(0);
+    assertThat(memberLink.description()).isEqualTo("멤버 연결");
+    assertThat(memberLink.descriptions())
+        .isEqualTo(new LocalizedText("멤버 연결", "멤버 연결", "멤버 연결", "멤버 연결"));
+    ArtistLink groupLink = result.artists().get(1);
+    assertThat(groupLink.description()).isEqualTo("그룹 연결");
+    assertThat(groupLink.descriptions())
+        .isEqualTo(new LocalizedText("Group spot", "그룹 연결", "グループ", "그룹 연결"));
+  }
+
+  @Test
   @DisplayName("진행 중 이벤트에 운영시간이 있으면 이벤트 시간 기준으로 영업 여부를 계산한다")
   void getPlaceDetail_진행중이벤트_이벤트시간우선() {
     placeEventRepository.save(

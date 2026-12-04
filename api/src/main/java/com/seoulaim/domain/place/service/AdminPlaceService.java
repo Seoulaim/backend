@@ -6,6 +6,7 @@ import com.seoulaim.domain.artist.repository.ArtistGroupRepository;
 import com.seoulaim.domain.artist.repository.ArtistRepository;
 import com.seoulaim.domain.file.entity.FileDomain;
 import com.seoulaim.domain.file.service.FileService;
+import com.seoulaim.domain.place.admin.dto.AdminPlaceArtistResponse;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceDetailResponse;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceListRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceListResponse;
@@ -14,11 +15,11 @@ import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceArtistRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceRequest.AdminPlaceOpeningHourRequest;
 import com.seoulaim.domain.place.admin.dto.AdminPlaceSummaryResponse;
-import com.seoulaim.domain.place.dto.PlaceDetailResponse.ArtistLink;
 import com.seoulaim.domain.place.dto.PlaceDetailResponse.Location;
 import com.seoulaim.domain.place.dto.PlaceOpeningHourResponse;
 import com.seoulaim.domain.place.entity.ArtistPlace;
 import com.seoulaim.domain.place.entity.Keyword;
+import com.seoulaim.domain.place.entity.LocalizedText;
 import com.seoulaim.domain.place.entity.Place;
 import com.seoulaim.domain.place.entity.PlaceEvent;
 import com.seoulaim.domain.place.entity.PlaceImage;
@@ -154,7 +155,8 @@ public class AdminPlaceService {
     Place place = findPlace(placeId);
     validate(request);
     List<Keyword> keywords = resolveKeywords(request.keywordCodesOrEmpty());
-    List<ArtistTarget> artistTargets = resolveArtists(request.artistsOrEmpty());
+    List<ArtistTarget> artistTargets =
+        keepCurrentDescriptions(placeId, request, resolveArtists(request.artistsOrEmpty()));
 
     Set<String> currentImageKeys =
         placeImageRepository.findAllByPlaceIdOrderByDisplayOrderAscIdAsc(placeId).stream()
@@ -195,7 +197,23 @@ public class AdminPlaceService {
 
   // ---------- 저장 ----------
 
-  private record ArtistTarget(ArtistGroup group, Artist artist, String description) {}
+  // descriptions: 언어별 소개 문구, null 이면 언어별 컬럼을 비움
+  private record ArtistTarget(
+      ArtistGroup group, Artist artist, String description, LocalizedText descriptions) {
+
+    String linkKey() {
+      return linkKeyOf(group.getId(), artist == null ? null : artist.getId());
+    }
+
+    ArtistTarget withDescriptions(LocalizedText descriptions) {
+      return new ArtistTarget(group, artist, description, descriptions);
+    }
+  }
+
+  // 같은 멤버 또는 같은 그룹 단위 연결 판별 키
+  private static String linkKeyOf(UUID artistGroupId, UUID artistId) {
+    return artistId == null ? "group:" + artistGroupId : "artist:" + artistId;
+  }
 
   private void applyFields(Place place, AdminPlaceRequest request) {
     place.update(
@@ -250,9 +268,40 @@ public class AdminPlaceService {
     for (ArtistTarget target : artistTargets) {
       artistPlaceRepository.save(
           target.artist() == null
-              ? ArtistPlace.ofGroup(place, target.group(), target.description())
-              : ArtistPlace.ofArtist(place, target.artist(), target.description()));
+              ? ArtistPlace.ofGroup(
+                  place, target.group(), target.description(), target.descriptions())
+              : ArtistPlace.ofArtist(
+                  place, target.artist(), target.description(), target.descriptions()));
     }
+  }
+
+  // descriptions 를 생략한 연결은 같은 연결의 기존 언어별 값 유지 (description 만 보내는 기존 어드민 웹이 지우지 않도록)
+  private List<ArtistTarget> keepCurrentDescriptions(
+      UUID placeId, AdminPlaceRequest request, List<ArtistTarget> targets) {
+    boolean anyOmitted =
+        request.artistsOrEmpty().stream().anyMatch(artist -> artist.descriptions() == null);
+    if (!anyOmitted) {
+      return targets;
+    }
+    Map<String, LocalizedText> current =
+        artistPlaceRepository.findAllWithArtistByPlaceId(placeId).stream()
+            .collect(
+                Collectors.toMap(
+                    artistPlace ->
+                        linkKeyOf(
+                            artistPlace.getArtistGroup().getId(),
+                            artistPlace.getArtist() == null
+                                ? null
+                                : artistPlace.getArtist().getId()),
+                    ArtistPlace::getDescriptions,
+                    (first, second) -> first));
+    return targets.stream()
+        .map(
+            target ->
+                target.descriptions() == null && current.containsKey(target.linkKey())
+                    ? target.withDescriptions(current.get(target.linkKey()))
+                    : target)
+        .toList();
   }
 
   // 즐겨찾기 제외한 하위 데이터
@@ -346,13 +395,16 @@ public class AdminPlaceService {
       if (artist != null && !artist.getArtistGroup().getId().equals(request.artistGroupId())) {
         throw new BusinessException(ErrorCode.ARTIST_NOT_IN_GROUP);
       }
-      String linkKey =
-          artist == null ? "group:" + request.artistGroupId() : "artist:" + artist.getId();
+      String linkKey = linkKeyOf(request.artistGroupId(), artist == null ? null : artist.getId());
       if (!linkKeys.add(linkKey)) {
         throw new BusinessException(ErrorCode.COMMON_INVALID_REQUEST);
       }
       targets.add(
-          new ArtistTarget(groups.get(request.artistGroupId()), artist, request.description()));
+          new ArtistTarget(
+              groups.get(request.artistGroupId()),
+              artist,
+              request.description(),
+              request.descriptions() == null ? null : request.descriptions().toLocalized()));
     }
     return targets;
   }
@@ -375,9 +427,9 @@ public class AdminPlaceService {
         placeKeywordRepository.findAllWithKeywordByPlaceIdIn(List.of(placeId)).stream()
             .map(placeKeyword -> placeKeyword.getKeyword().getCode())
             .toList();
-    List<ArtistLink> artists =
+    List<AdminPlaceArtistResponse> artists =
         artistPlaceRepository.findAllWithArtistByPlaceId(placeId).stream()
-            .map(ArtistLink::from)
+            .map(AdminPlaceArtistResponse::from)
             .toList();
 
     return new AdminPlaceDetailResponse(
