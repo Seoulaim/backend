@@ -25,6 +25,10 @@ spring:
       write-dates-as-timestamps: false
 
 app:
+  auth:
+    email-verification:
+      # 회원가입 시 이메일 인증 필수 여부. false 면 verificationToken 없이 가입
+      signup-required: ${EMAIL_VERIFICATION_SIGNUP_REQUIRED:false}
   admin:
     # 관리자 API 임시 인증 키 (X-Admin-Key)
     key: ${ADMIN_KEY}

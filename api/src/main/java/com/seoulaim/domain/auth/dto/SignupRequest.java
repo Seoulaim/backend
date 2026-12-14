@@ -13,4 +13,5 @@ public record SignupRequest(
             message = "8~64자, 영문·숫자를 각 1자 이상 포함해야 합니다")
         String password,
     @NotBlank @Size(max = 20) String nickname,
-    @NotBlank String verificationToken) {}
+    // 이메일 인증 필수(signup-required)일 때만 사용
+    String verificationToken) {}

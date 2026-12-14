@@ -1,6 +1,7 @@
 package com.seoulaim.domain.auth.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -45,7 +46,7 @@ class EmailVerificationServiceTest {
   void setUp() {
     EmailVerificationProperties properties =
         new EmailVerificationProperties(
-            Duration.ofMinutes(5), Duration.ofSeconds(60), 5, Duration.ofMinutes(30));
+            Duration.ofMinutes(5), Duration.ofSeconds(60), 5, Duration.ofMinutes(30), true);
     service = new EmailVerificationService(repository, userService, emailSender, properties);
   }
 
@@ -152,6 +153,20 @@ class EmailVerificationServiceTest {
         .extracting("errorCode")
         .isEqualTo(ErrorCode.AUTH_OTP_ATTEMPTS_EXCEEDED);
     verify(repository).deleteCode(EMAIL);
+  }
+
+  @Test
+  @DisplayName("회원가입 이메일 인증이 비필수면 verificationToken 없이도 통과하고 Redis 를 조회하지 않는다")
+  void consumeVerificationToken_인증비필수_토큰없이통과() {
+    EmailVerificationProperties optional =
+        new EmailVerificationProperties(
+            Duration.ofMinutes(5), Duration.ofSeconds(60), 5, Duration.ofMinutes(30), false);
+    EmailVerificationService optionalService =
+        new EmailVerificationService(repository, userService, emailSender, optional);
+
+    assertThatCode(() -> optionalService.consumeVerificationToken(null, EMAIL))
+        .doesNotThrowAnyException();
+    verify(repository, never()).consumeVerifiedEmail(any());
   }
 
   @Test

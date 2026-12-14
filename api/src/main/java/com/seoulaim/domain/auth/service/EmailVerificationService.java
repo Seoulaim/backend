@@ -99,8 +99,11 @@ public class EmailVerificationService {
         verificationToken, properties.verificationTokenTtl().toSeconds());
   }
 
-  // 회원가입에서 호출. 토큰 없음·만료·이메일 불일치 → AUTH_EMAIL_NOT_VERIFIED
+  // 회원가입에서 호출. 인증 비필수면 토큰 무시. 토큰 없음·만료·이메일 불일치 → AUTH_EMAIL_NOT_VERIFIED
   public void consumeVerificationToken(String verificationToken, String rawEmail) {
+    if (!properties.signupRequired()) {
+      return;
+    }
     String email = EmailNormalizer.normalize(rawEmail);
     String verifiedEmail =
         emailVerificationRedisRepository
